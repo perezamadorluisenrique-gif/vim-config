@@ -1,8 +1,9 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting, TFile, type SettingDefinitionItem } from 'obsidian';
 
-import { applyInstructions, describeErrors, TEMPLATE, type VimApi } from './src/apply.ts';
+import { applyInstructions, describeErrors, TEMPLATE, type ErrorLabels, type VimApi } from './src/apply.ts';
 import { parseConfig, type MapContext } from './src/parser.ts';
 import { moreDefinitions, renderMore } from './src/more-link.ts';
+import { t as tr } from './src/i18n.ts';
 
 interface VimConfigSettings {
   path: string;
@@ -42,10 +43,12 @@ function hasOldNoremap(vim: VimEngine): boolean {
   return vim.noremap.toString().includes('non-recursive keyToKey');
 }
 
+const errorLabels = (): ErrorLabels => ({ line: (line) => tr('error.line', { line }), more: (count) => tr('error.more', { count }) });
+
 export default class VimConfigPlugin extends Plugin {
   settings: VimConfigSettings = { ...DEFAULT_SETTINGS };
   /** What the last load did, for the settings page. */
-  status = 'Not loaded yet.';
+  status = tr('status.notLoaded');
 
   private mapped: { lhs: string; ctx?: MapContext }[] = [];
   private pending = false;
@@ -61,13 +64,13 @@ export default class VimConfigPlugin extends Plugin {
 
     this.addCommand({
       id: 'reload',
-      name: 'Reload config file',
+      name: tr('command.reload'),
       icon: 'refresh-cw',
       callback: () => void this.loadConfig(true),
     });
     this.addCommand({
       id: 'open',
-      name: 'Open config file',
+      name: tr('command.open'),
       icon: 'file-cog',
       callback: () => void this.openConfig(),
     });
@@ -115,16 +118,16 @@ export default class VimConfigPlugin extends Plugin {
       this.unmapAll();
       this.setClipboardShared(false);
       this.pending = false;
-      this.status = path ? `No file at "${path}".` : 'No file set.';
-      if (announce) new Notice(`Vim config: ${this.status}`);
+      this.status = path ? tr('status.noFile', { path }) : tr('status.noPath');
+      if (announce) new Notice(tr('notice.status', { status: this.status }));
       return;
     }
     const vim = getVim();
     if (!vim) {
       // The engine appears with the first editor; try again when the active tab changes.
       this.pending = true;
-      this.status = 'Waiting for vim mode to start.';
-      if (announce) new Notice('Vim config: vim mode is not running yet. Turn it on in the editor settings, then reload.');
+      this.status = tr('status.waiting');
+      if (announce) new Notice(tr('notice.waitingVim'));
       return;
     }
     this.pending = false;
@@ -143,10 +146,10 @@ export default class VimConfigPlugin extends Plugin {
     const errors = [...parsed.errors, ...result.errors].sort((a, b) => a.line - b.line);
     this.status =
       errors.length === 0
-        ? `Loaded ${result.applied} ${result.applied === 1 ? 'line' : 'lines'} from "${path}".`
-        : `Loaded ${result.applied} lines from "${path}"; ${errors.length} could not be used. ${describeErrors(errors, 20).replace(/\n/g, '; ')}`;
-    if (errors.length > 0) new Notice(`Vim config: ${errors.length} problem${errors.length === 1 ? '' : 's'} in ${path}\n${describeErrors(errors)}`, 10000);
-    else if (announce) new Notice(`Vim config: ${this.status}`);
+        ? tr(result.applied === 1 ? 'status.loaded.one' : 'status.loaded.other', { count: result.applied, path })
+        : tr('status.loadedErrors', { count: result.applied, path, errors: errors.length, details: describeErrors(errors, 20, errorLabels()).replace(/\n/g, '; ') });
+    if (errors.length > 0) new Notice(tr(errors.length === 1 ? 'notice.problems.one' : 'notice.problems.other', { count: errors.length, path, details: describeErrors(errors, 5, errorLabels()) }), 10000);
+    else if (announce) new Notice(tr('notice.status', { status: this.status }));
   }
 
   /** Takes out the mappings the last load added, leaving the ones other plugins or Obsidian added. */
@@ -167,8 +170,8 @@ export default class VimConfigPlugin extends Plugin {
     const commands = (this.app as unknown as CommandsInternals).commands;
     vim.defineEx('obcommand', '', (_cm, params) => {
       const id = (params.argString ?? '').trim();
-      if (!id) new Notice('Vim config: obcommand needs a command ID, for example :obcommand editor:toggle-bold');
-      else if (!commands.findCommand(id)) new Notice(`Vim config: no command "${id}"`);
+      if (!id) new Notice(tr('notice.obcommandNoId'));
+      else if (!commands.findCommand(id)) new Notice(tr('notice.noCommand', { id }));
       else commands.executeCommandById(id);
     });
   }
@@ -211,23 +214,20 @@ export default class VimConfigPlugin extends Plugin {
     const adapter = this.app.vault.adapter;
     if (path && !(await adapter.exists(path))) {
       await adapter.write(path, TEMPLATE);
-      new Notice(`Vim config: created "${path}" with a few examples.`);
+      new Notice(tr('notice.created', { path }));
       await this.loadConfig(false);
     }
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) await this.app.workspace.getLeaf(false).openFile(file);
-    else new Notice(`Vim config: "${path}" is a hidden file, so Obsidian cannot open it. Edit it in another editor, or name it vimrc.md to edit it here.`, 8000);
+    else new Notice(tr('notice.hidden', { path }), 8000);
   }
 }
 
-const TEXT = {
-  path: {
-    name: 'Config file',
-    desc: 'Path of the file in your vault, read when vim mode starts and whenever the file changes. A name ending in .md can be edited here; the default also works with a Vimrc Support file.',
-  },
-  actions: { name: 'Config file actions', desc: 'Reload the file, or create it with a few examples if it does not exist yet.' },
-  status: { name: 'Last load', desc: '' },
-};
+const text = () => ({
+  path: { name: tr('settings.path.name'), desc: tr('settings.path.desc') },
+  actions: { name: tr('settings.actions.name'), desc: tr('settings.actions.desc') },
+  status: { name: tr('settings.status.name'), desc: '' },
+});
 
 class VimConfigSettingTab extends PluginSettingTab {
   constructor(
@@ -239,9 +239,9 @@ class VimConfigSettingTab extends PluginSettingTab {
 
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [
-      { ...TEXT.path, control: { type: 'text', key: 'path', defaultValue: DEFAULT_SETTINGS.path, placeholder: DEFAULT_SETTINGS.path } },
-      { ...TEXT.actions, searchable: false, render: (setting: Setting) => this.actionButtons(setting) },
-      { ...TEXT.status, searchable: false, render: (setting: Setting) => this.statusLine(setting) },
+      { ...text().path, control: { type: 'text', key: 'path', defaultValue: DEFAULT_SETTINGS.path, placeholder: DEFAULT_SETTINGS.path } },
+      { ...text().actions, searchable: false, render: (setting: Setting) => this.actionButtons(setting) },
+      { ...text().status, searchable: false, render: (setting: Setting) => this.statusLine(setting) },
       ...(moreDefinitions() as SettingDefinitionItem[]),
     ];
   }
@@ -258,8 +258,8 @@ class VimConfigSettingTab extends PluginSettingTab {
 
   private actionButtons(setting: Setting) {
     setting
-      .addButton((b) => b.setButtonText('Reload').onClick(() => void this.plugin.loadConfig(true)))
-      .addButton((b) => b.setButtonText('Create or open').onClick(() => void this.plugin.openConfig()));
+      .addButton((b) => b.setButtonText(tr('settings.button.reload')).onClick(() => void this.plugin.loadConfig(true)))
+      .addButton((b) => b.setButtonText(tr('settings.button.createOpen')).onClick(() => void this.plugin.openConfig()));
   }
 
   private statusLine(setting: Setting) {
@@ -271,11 +271,11 @@ class VimConfigSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
     new Setting(containerEl)
-      .setName(TEXT.path.name)
-      .setDesc(TEXT.path.desc)
+      .setName(text().path.name)
+      .setDesc(text().path.desc)
       .addText((t) => t.setPlaceholder(DEFAULT_SETTINGS.path).setValue(this.plugin.settings.path).onChange((v) => this.setControlValue('path', v)));
-    this.actionButtons(new Setting(containerEl).setName(TEXT.actions.name).setDesc(TEXT.actions.desc));
-    this.statusLine(new Setting(containerEl).setName(TEXT.status.name));
+    this.actionButtons(new Setting(containerEl).setName(text().actions.name).setDesc(text().actions.desc));
+    this.statusLine(new Setting(containerEl).setName(text().status.name));
     renderMore(this.containerEl, (el) => new Setting(el));
   }
 }
