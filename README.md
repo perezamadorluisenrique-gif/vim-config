@@ -6,6 +6,8 @@ Loads a vimrc-style file from your vault so your key mappings and editor command
 
 Obsidian's vim mode has no startup file. With Vim Config you keep your mappings in one file, and they are applied when Obsidian starts and again whenever you save the file. A file written for Vimrc Support works as it is.
 
+**Interface languages:** English, 简体中文, 日本語, 한국어, Español, Deutsch, Français, Português (Brasil) and Русский, following Obsidian's language setting. A translation that reads wrong? [Open an issue](https://github.com/perezamadorluisenrique-gif/vim-config/issues/new/choose) with the text and what it should say.
+
 ## Getting started
 
 1. Turn on vim mode in **Settings → Editor → Vim key bindings**.

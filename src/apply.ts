@@ -111,9 +111,17 @@ export function applyInstructions(instructions: Instruction[], vim: VimApi, oldE
   return result;
 }
 
-export function describeErrors(errors: LineError[], limit = 5): string {
-  const lines = errors.slice(0, limit).map((e) => `line ${e.line}: ${e.message}`);
-  if (errors.length > limit) lines.push(`... and ${errors.length - limit} more`);
+export interface ErrorLabels {
+  line(line: number): string;
+  more(count: number): string;
+}
+
+const ENGLISH_LABELS: ErrorLabels = { line: (n) => `line ${n}`, more: (n) => `... and ${n} more` };
+
+/** The message of each problem stays in English (it quotes vim syntax); only the framing is translated, through `labels`. */
+export function describeErrors(errors: LineError[], limit = 5, labels: ErrorLabels = ENGLISH_LABELS): string {
+  const lines = errors.slice(0, limit).map((e) => `${labels.line(e.line)}: ${e.message}`);
+  if (errors.length > limit) lines.push(labels.more(errors.length - limit));
   return lines.join('\n');
 }
 
